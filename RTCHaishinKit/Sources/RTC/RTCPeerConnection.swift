@@ -135,8 +135,11 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
     /// track callback (i.e. tracks the remote peer offered) is wired to this
     /// stream's incoming pipeline. Use `attachReceiver(_:)` to install.
     private weak var receivingStream: RTCStream?
-    /// Tracks that arrived before `attachReceiver(_:)` was called. They get
-    /// wired up the moment a stream is attached.
+    /// Strong references to all received tracks. Without retaining them
+    /// here, the Swift wrapper goes out of scope after the C callback fires,
+    /// which triggers RTCTrack.deinit → rtcDeleteTrack → libdatachannel
+    /// destroys its track and silently removes the m= section.
+    /// Doubles as the "wire to receivingStream when it shows up" buffer.
     private var pendingReceivedTracks: [RTCTrack] = []
 
     /// Creates a peerConnection instance.
@@ -348,9 +351,13 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
         logger.info(track)
         if let stream = receivingStream {
             track.delegate = stream
-        } else {
-            pendingReceivedTracks.append(track)
         }
+        // ALWAYS retain. RTCTrack.deinit calls rtcDeleteTrack, so if we let
+        // the track go out of scope after this callback, libdatachannel sees
+        // its track destroyed and removes the m= section from the local
+        // description ("track is destroyed" log) — which means even if the
+        // peer connection succeeds, no media can flow.
+        pendingReceivedTracks.append(track)
     }
 
     private func didOpenDataChannel(_ dataChannel: RTCDataChannel) {
