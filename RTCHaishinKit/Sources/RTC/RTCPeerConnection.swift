@@ -234,6 +234,25 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
         }
     }
 
+    /// Pre-allocate a recvonly transceiver for the given media kind, wired
+    /// to the given stream. Call before `setRemoteDesciption(_:type:.offer)`
+    /// so the local SDP answer contains a matching m= section the remote
+    /// peer can route media into. Without this, libdatachannel returns a
+    /// generic failure when generating the answer to a sendonly-from-remote
+    /// offer.
+    @discardableResult
+    public func addReceiveTrack(_ kind: RTCStreamKind, stream: RTCStream) throws -> Int32 {
+        let track = try addTrack(kind, stream: stream)
+        // Buffer the track too, so attachReceiver(_:) wiring still works
+        // for any tracks the remote opens dynamically.
+        if receivingStream === stream {
+            track.delegate = stream
+        } else {
+            pendingReceivedTracks.append(track)
+        }
+        return track.id
+    }
+
     @discardableResult
     func addTrack(_ kind: RTCStreamKind, stream: RTCStream) throws -> RTCTrack {
         let sdp: String
