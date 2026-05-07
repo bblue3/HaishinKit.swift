@@ -246,13 +246,13 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
     @discardableResult
     public func addReceiveTrack(_ kind: RTCStreamKind, stream: RTCStream) throws -> Int32 {
         let track = try addTrack(kind, stream: stream)
-        // Buffer the track too, so attachReceiver(_:) wiring still works
-        // for any tracks the remote opens dynamically.
-        if receivingStream === stream {
-            track.delegate = stream
-        } else {
-            pendingReceivedTracks.append(track)
-        }
+        track.delegate = stream
+        // ALWAYS retain. Without this, RTCTrack goes out of scope after the
+        // function returns, deinit calls rtcDeleteTrack, and libdatachannel
+        // logs "Adding media to local description, removed=true (track is
+        // destroyed)" — the answer SDP carries empty m= sections and ICE
+        // never finds anything meaningful to negotiate.
+        pendingReceivedTracks.append(track)
         return track.id
     }
 
