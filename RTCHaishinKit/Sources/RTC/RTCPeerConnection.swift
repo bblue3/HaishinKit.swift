@@ -129,7 +129,15 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
         }
     }
     private let connection: Int32
-    private(set) var localDescription: String = ""
+    public private(set) var localDescription: String = ""
+
+    /// Receive-side bridge — when set, every track surfaced via libdatachannel's
+    /// track callback (i.e. tracks the remote peer offered) is wired to this
+    /// stream's incoming pipeline. Use `attachReceiver(_:)` to install.
+    private weak var receivingStream: RTCStream?
+    /// Tracks that arrived before `attachReceiver(_:)` was called. They get
+    /// wired up the moment a stream is attached.
+    private var pendingReceivedTracks: [RTCTrack] = []
 
     /// Creates a peerConnection instance.
     public init(_ config: (some RTCConfigurationConvertible)? = nil) throws {
@@ -284,12 +292,33 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
         }
     }
 
+    /// Wire incoming media tracks (from the remote peer's offer) into the
+    /// given `RTCStream`'s incoming pipeline. Call this once after
+    /// `init(_:)`; tracks that arrive before this call are buffered and
+    /// flushed in here, tracks that arrive after are wired immediately.
+    ///
+    /// Pair with `RTCStream.setDirection(.recvonly)` so the stream's
+    /// `IncomingStream` is started and decoded buffers reach `outputs`.
+    public func attachReceiver(_ stream: RTCStream) {
+        receivingStream = stream
+        let pending = pendingReceivedTracks
+        pendingReceivedTracks.removeAll()
+        for track in pending {
+            track.delegate = stream
+        }
+    }
+
     private func didGenerateCandidate(_ candidated: RTCIceCandidate) {
         delegate?.peerConnection(self, gotIceCandidate: candidated)
     }
 
     private func didOpenTrack(_ track: RTCTrack) {
         logger.info(track)
+        if let stream = receivingStream {
+            track.delegate = stream
+        } else {
+            pendingReceivedTracks.append(track)
+        }
     }
 
     private func didOpenDataChannel(_ dataChannel: RTCDataChannel) {
