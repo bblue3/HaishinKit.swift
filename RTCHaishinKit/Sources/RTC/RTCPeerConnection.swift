@@ -303,6 +303,19 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
         return try RTCDataChannel(id: result)
     }
 
+    /// Re-fetch the current local description directly from libdatachannel.
+    /// The setLocalDescriptionCallback only fires once (when the answer is
+    /// first generated); ICE candidates that gather afterward update
+    /// libdatachannel's internal SDP but the cached `localDescription`
+    /// property doesn't see them. For non-trickle WHIP, call this after
+    /// `iceGatheringState == .complete` to get the SDP with all candidates
+    /// bundled in (a=candidate lines).
+    public func currentLocalDescription() throws -> String {
+        try CUtil.getString { buffer, size in
+            rtcGetLocalDescription(connection, buffer, size)
+        }
+    }
+
     public func close() {
         do {
             try RTCError.check(rtcClosePeerConnection(connection))
